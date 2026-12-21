@@ -204,3 +204,24 @@ $('download').addEventListener('click',async()=>{
  }catch(err){$('status').textContent='Render error: '+err.message;}
 });
 </script></body></html>
+<!-- Three paths: A upload own MIDI (skip text-to-midi) · B prompt MIDI genre · C no MIDI knowledge, defaults -->
+<script>
+(function(){
+ const card=document.createElement('div');card.className='card';
+ card.innerHTML='<h2>Choose your path — all three get the full system</h2>'
+ +'<p><strong>Path A — Upload your own MIDI.</strong> Skip text-to-midi entirely: your .mid controls pitch and cadence. <button class="alt" id="pathUpload">Upload MIDI</button></p>'
+ +'<p><strong>Path B — Prompt the MIDI.</strong> Describe a genre and the system makes the MIDI for you (Text To MIDI). <button class="alt" id="pathGenre">Prompt a genre</button></p>'
+ +'<p><strong>Path C — No MIDI knowledge at all.</strong> Defaults are already loaded below — default genre, default text, Aries voice, automatic corrective chain. Just press Play, or change the words. <button id="pathDefault">✨ Just make it for me (defaults)</button></p>';
+ const warn=document.querySelector('.warn');warn.parentNode.insertBefore(card,warn.nextSibling);
+ function useDefaults(){
+  document.getElementById('genre').value='dark trap, 140 BPM, D harmonic minor';
+  if(!document.getElementById('text').value.trim())document.getElementById('text').value='Frozen in flames, hear the voice ride the notes';
+  document.getElementById('gen').click();
+  document.getElementById('status').textContent='Defaults loaded (Path C): dark trap MIDI + default text + Aries voice + auto corrective chain. Press Play — no MIDI knowledge needed.';
+ }
+ document.getElementById('pathDefault').addEventListener('click',()=>{useDefaults();document.getElementById('play').scrollIntoView({behavior:'smooth'});});
+ document.getElementById('pathUpload').addEventListener('click',()=>{document.getElementById('midi').scrollIntoView({behavior:'smooth'});document.getElementById('midi').click();});
+ document.getElementById('pathGenre').addEventListener('click',()=>{const g=document.getElementById('genre');g.scrollIntoView({behavior:'smooth'});g.focus();g.select();});
+ useDefaults();
+})();
+</script>
