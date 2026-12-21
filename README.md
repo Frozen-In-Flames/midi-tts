@@ -66,3 +66,16 @@ Level and transient consistency degrade as shift distance grows. Compression rat
 ## License / ownership note
 
 Published by Frozen-In-Flames (Aries). See the repository for any license file added by the owner; no license is asserted by this README alone.
+
+## Live demo
+
+**Try it: https://frozen-in-flames.github.io/midi-tts/**
+
+Both prompts are in the demo:
+
+1. **Genre prompt** — prompt for a MIDI genre (e.g. "dark trap, 140 BPM, D harmonic minor") and the demo generates MIDI, connected to the Text To MIDI space/repo [Frozen-In-Flames/text-to-midi](https://github.com/Frozen-In-Flames/text-to-midi), where a genre prompt makes MIDI and that MIDI drives the voice.
+2. **Text prompt** — prompt the text to speak; the Aries voice sings/raps it, syllable by syllable on the MIDI notes.
+
+Optional MIDI upload overrides the genre prompt and controls pitch and cadence. The corrective chain runs automatically as audio-engineering QC. Play in the browser; download the WAV render and the generated `.mid`.
+
+Full pipeline documentation: [PIPELINE.md](PIPELINE.md) — text → TTS → MIDI pitch → corrective chain → sing/rap output.
