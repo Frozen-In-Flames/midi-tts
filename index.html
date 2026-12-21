@@ -280,3 +280,21 @@ $('download').addEventListener('click',async()=>{
  });
 })();
 </script>
+<script>
+// Tolerate browsers/devices where AudioContext.resume() rejects (no audio output): still schedule + report QC.
+(function(){
+ const old=document.getElementById('play');const btn=old.cloneNode(true);old.replaceWith(btn);
+ btn.addEventListener('click',async()=>{
+  try{
+   const buffer=await ensureVoice();
+   try{await Promise.race([actx.resume(),new Promise(r=>setTimeout(r,800))]);}catch(e){/* no audio device: continue */}
+   document.getElementById('stop').click();
+   const list=performance();qcReport(list);
+   const dest=masterChain(actx,actx.destination);const t0=actx.currentTime+0.1;
+   playing=list.map((n,i)=>buildNote(actx,dest,buffer,n,i,t0+n.start));
+   document.getElementById('stop').disabled=false;
+   document.getElementById('status').textContent='Playing: "'+document.getElementById('text').value.trim()+'" on '+list.length+' notes…';
+  }catch(err){document.getElementById('status').textContent='Playback error: '+err.message;}
+ });
+})();
+</script>
