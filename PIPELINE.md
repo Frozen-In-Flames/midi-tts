@@ -54,3 +54,11 @@ Step by step:
 - [text-to-midi](https://github.com/Frozen-In-Flames/text-to-midi) — genre prompt makes MIDI; MIDI drives the voice
 - [aries-voice-tts](https://github.com/Frozen-In-Flames/aries-voice-tts) — the Aries voice
 - [frozen-in-flames-llm](https://github.com/Frozen-In-Flames/frozen-in-flames-llm) — text base and multimodal manifest (`docs/multimodal-manifest.md`)
+
+## Three demo paths — prepared for all three
+
+Every path gets the full system (Aries voice, corrective-chain QC, play, WAV/MIDI download). They differ only in where the MIDI comes from:
+
+- **Path A — Upload your own MIDI, skip text-to-midi.** Bring a `.mid` file; it controls pitch and cadence directly. No genre prompt needed.
+- **Path B — Prompt the MIDI.** Prompt a genre; Text To MIDI makes the MIDI, and that MIDI drives the voice.
+- **Path C — No MIDI knowledge at all.** Defaults are pre-loaded in the demo (default genre: dark trap, 140 BPM, D harmonic minor; default text; Aries voice; automatic corrective chain). Press Play, or just change the words. Nothing to configure, nothing to know about MIDI.
