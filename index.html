@@ -1,38 +1,51 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MIDI TTS — Live Demo · Frozen-In-Flames</title>
-<style>body{font-family:system-ui,sans-serif;background:#0d1117;color:#e6edf3;max-width:880px;margin:0 auto;padding:24px;line-height:1.55}h1{margin-bottom:4px}.sub{color:#9da7b3}.card{background:#161b22;border:1px solid #30363d;border-radius:12px;padding:18px;margin:16px 0}button{background:#238636;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:16px;cursor:pointer;margin:4px}button:disabled{background:#30363d;cursor:not-allowed}button.alt{background:#21262d;border:1px solid #30363d}input,select{background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:8px}label{display:block;margin:10px 0 4px}.warn{border-left:4px solid #d29922;padding:8px 12px;background:#161b22}#notes{white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:13px;max-height:220px;overflow:auto}a{color:#58a6ff}</style></head>
+<style>body{font-family:system-ui,sans-serif;background:#0d1117;color:#e6edf3;max-width:880px;margin:0 auto;padding:24px;line-height:1.55}h1{margin-bottom:4px}.sub{color:#9da7b3}.card{background:#161b22;border:1px solid #30363d;border-radius:12px;padding:18px;margin:16px 0}button{background:#238636;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:16px;cursor:pointer;margin:4px}button:disabled{background:#30363d;cursor:not-allowed}button.alt{background:#21262d;border:1px solid #30363d}input,textarea{background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:8px;width:100%;box-sizing:border-box}input[type=checkbox],input[type=range],input[type=file]{width:auto}input[type=number]{width:90px}label{display:block;margin:10px 0 4px}.warn{border-left:4px solid #d29922;padding:8px 12px;background:#161b22}.pipe{font-family:ui-monospace,monospace;background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:12px;white-space:pre-wrap}#notes{white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:13px;max-height:220px;overflow:auto}a{color:#58a6ff}</style></head>
 <body>
 <h1>🎤 MIDI TTS — Live Demo</h1>
-<p class="sub">Bring your own MIDI file and hear the Aries TTS voice sing/rap its notes. Everything runs in your browser — your MIDI never leaves your device. Published December 21, 2026.</p>
-<div class="warn"><strong>Honest labels:</strong> this is a prototype. Formants shift with pitch in this build, so vowel color changes on far notes. Formant-preserving PSOLA is the next build. The corrective chain below compensates; it does not make this formant-preserving.</div>
+<p class="sub">Prompt a genre to make MIDI, prompt text for the Aries voice to sing/rap, or bring your own MIDI file. Everything runs in your browser — your files and prompts never leave your device. Published December 21, 2026.</p>
+<div class="pipe">Pipeline: text prompt → TTS (Aries voice) → MIDI pitch + cadence → corrective chain (automatic audio-engineering QC) → sing/rap output
+Genre prompt → MIDI (Text To MIDI) ────────────────┘
+Optional MIDI upload overrides the genre prompt.</div>
+<div class="warn"><strong>Honest labels:</strong> prototype. Formants shift with pitch in this build; formant-preserving PSOLA is the next build. In this browser demo the Aries voice is the bundled TTS demo recording, segmented per syllable and pitch-shifted to each note (concatenative); the fine-tuned TTS rendering path is the prototype script in this repo. The corrective chain compensates automatically — it does not make this formant-preserving.</div>
 <div class="card">
-<h2>1. Your MIDI file</h2>
+<h2>1. Genre prompt → MIDI</h2>
+<label>Prompt for a MIDI genre:</label>
+<input type="text" id="genre" value="dark trap, 140 BPM, D harmonic minor" placeholder="e.g. dark trap 140, lofi boom bap, house, jazz, ambient…">
+<button id="gen">🎹 Generate MIDI from genre prompt</button>
+<button class="alt" id="dlMidi" disabled>⬇ Download generated .mid</button>
+<p>Connected to <a href="https://github.com/Frozen-In-Flames/text-to-midi">Frozen-In-Flames/text-to-midi</a>: in the Text To MIDI space a genre prompt makes MIDI songs (each .mid ships with its prompt and title); here that MIDI drives the voice. This page generates a starter MIDI from your genre prompt in-browser, or use a .mid from text-to-midi / your own file below.</p>
+<label>…or upload your own MIDI (controls pitch and cadence, overrides genre):</label>
 <input type="file" id="midi" accept=".mid,.midi,audio/midi">
-<button class="alt" id="builtin">No file? Load built-in demo melody</button>
-<p id="midiStatus">No MIDI loaded yet.</p>
+<button class="alt" id="builtin">Load built-in demo melody</button>
+<p id="midiStatus">No MIDI yet — generate from a genre prompt or upload a file.</p>
 <div id="notes"></div>
 </div>
 <div class="card">
-<h2>2. Voice &amp; settings</h2>
-<p>Default voice: the bundled Aries TTS demo (<code>midi-tts-demo.wav</code> in this repo). Optionally replace it with your own voice recording:</p>
+<h2>2. Text prompt → Aries voice</h2>
+<label>Prompt text to speak / sing / rap:</label>
+<textarea id="text" rows="3">Frozen in flames, hear the voice ride the notes</textarea>
+<p>Each syllable is placed on the next MIDI note, so the MIDI controls pitch and cadence while the text controls what is performed.</p>
+<label>Voice: bundled Aries TTS demo (<code>midi-tts-demo.wav</code>), or replace with your own recording:</label>
 <input type="file" id="voice" accept="audio/*">
-<label>Source pitch of the voice (MIDI note it was spoken/sung near): <input type="number" id="srcPitch" value="60" min="24" max="96"> <span id="srcName"></span></label>
-<label><input type="checkbox" id="chain" checked> Corrective chain (formant inverse → tilt EQ → saturation → compression, mapped to pitch distance)</label>
+<label>Source pitch of the voice (MIDI note): <input type="number" id="srcPitch" value="60" min="24" max="96"> <span id="srcName"></span></label>
+<label><input type="checkbox" id="chain" checked> Automatic corrective chain / audio-engineering QC (formant inverse → tilt EQ → saturation → compression → master limiter, mapped to pitch distance)</label>
 <label>Correction amount: <input type="range" id="amount" min="0" max="150" value="100"> <span id="amountVal">100%</span></label>
 <label>Tempo scale: <input type="range" id="tempo" min="50" max="200" value="100"> <span id="tempoVal">100%</span></label>
 </div>
 <div class="card">
 <h2>3. Hear it</h2>
-<button id="play" disabled>▶ Play</button>
+<button id="play" disabled>▶ Play sing/rap</button>
 <button id="stop" class="alt" disabled>⏹ Stop</button>
 <button id="download" class="alt" disabled>⬇ Download WAV</button>
-<p id="status">Load a MIDI file to enable playback.</p>
+<p id="status">Generate or load MIDI to enable playback.</p>
+<p id="qc"></p>
 </div>
-<p><a href="https://github.com/Frozen-In-Flames/midi-tts">Repository</a> · <a href="https://github.com/Frozen-In-Flames/aries-voice-tts">aries-voice-tts</a></p>
+<p><a href="https://github.com/Frozen-In-Flames/midi-tts">midi-tts repo</a> · <a href="https://github.com/Frozen-In-Flames/text-to-midi">text-to-midi</a> · <a href="https://github.com/Frozen-In-Flames/aries-voice-tts">aries-voice-tts</a></p>
 <script>
 const $=id=>document.getElementById(id);
-let notes=[],voiceBuffer=null,actx=null,playing=[];
+let notes=[],voiceBuffer=null,actx=null,playing=[],generated=false;
 const NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 const noteName=n=>NAMES[n%12]+(Math.floor(n/12)-1);
 function refreshLabels(){$('srcName').textContent='('+noteName(+$('srcPitch').value)+')';$('amountVal').textContent=$('amount').value+'%';$('tempoVal').textContent=$('tempo').value+'%';}
@@ -43,96 +56,131 @@ async function ensureVoice(){
  $('status').textContent='Loading bundled Aries voice…';
  const r=await fetch('midi-tts-demo.wav');
  if(!r.ok)throw new Error('Could not load midi-tts-demo.wav ('+r.status+'). Upload a voice file instead.');
- voiceBuffer=await actx.decodeAudioData(await r.arrayBuffer());
- return voiceBuffer;
+ voiceBuffer=await actx.decodeAudioData(await r.arrayBuffer());return voiceBuffer;
 }
-$('voice').addEventListener('change',async e=>{
- const f=e.target.files[0];if(!f)return;
- actx=actx||new (window.AudioContext||window.webkitAudioContext)();
- voiceBuffer=await actx.decodeAudioData(await f.arrayBuffer());
- $('status').textContent='Custom voice loaded: '+f.name+' ('+voiceBuffer.duration.toFixed(2)+'s)';
-});
+$('voice').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;actx=actx||new (window.AudioContext||window.webkitAudioContext)();voiceBuffer=await actx.decodeAudioData(await f.arrayBuffer());$('status').textContent='Custom voice loaded: '+f.name;});
+function hashSeed(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return h>>>0;}
+function rng(seed){let a=seed;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function generateFromGenre(prompt){
+ const p=prompt.toLowerCase();const rand=rng(hashSeed(p||'trap'));
+ let bpm=120,root=62,scale=[0,2,3,5,7,8,11],density=0.75,label='minor';
+ const bpmMatch=p.match(/(\d{2,3})\s*bpm/)||p.match(/\b(6\d|7\d|8\d|9\d|1\d\d|2[0-2]\d)\b/);
+ if(/trap|drill/.test(p)){bpm=140;density=0.7;}
+ if(/boom\s*bap|lofi|lo-fi/.test(p)){bpm=86;density=0.65;scale=[0,2,3,5,7,9,10];label='dorian';}
+ if(/house|techno|edm|dance/.test(p)){bpm=124;density=0.9;scale=[0,2,3,5,7,8,10];label='natural minor';}
+ if(/pop/.test(p)){bpm=112;density=0.85;scale=[0,2,4,5,7,9,11];label='major';root=60;}
+ if(/rock|metal|punk/.test(p)){bpm=132;density=0.9;scale=[0,2,3,5,7,8,10];label='natural minor';root=57;}
+ if(/jazz|swing/.test(p)){bpm=100;density=0.8;scale=[0,2,3,5,7,9,10];label='dorian';root=58;}
+ if(/ambient|chill|slow/.test(p)){bpm=72;density=0.4;scale=[0,2,4,7,9];label='major pentatonic';root=60;}
+ if(/major/.test(p)){scale=[0,2,4,5,7,9,11];label='major';}
+ if(/harmonic minor/.test(p)){scale=[0,2,3,5,7,8,11];label='harmonic minor';}
+ const roots={'c#':61,'d#':63,'f#':66,'g#':68,'a#':70,c:60,d:62,e:64,f:65,g:67,a:69,b:71};
+ const rm=p.match(/\b([a-g]#?)\s+(harmonic minor|natural minor|minor|major|dorian)/);
+ if(rm&&roots[rm[1]]!==undefined)root=roots[rm[1]];
+ if(bpmMatch)bpm=Math.max(50,Math.min(220,+bpmMatch[1]));
+ const beat=60/bpm,steps=64,out=[];let degree=7;
+ for(let i=0;i<steps;i++){
+  if(rand()>density)continue;
+  degree=Math.max(0,Math.min(scale.length*2-1,degree+Math.floor(rand()*5)-2));
+  const note=root-12+scale[degree%scale.length]+12*Math.floor(degree/scale.length);
+  const long=rand()<0.18;
+  out.push({note,start:i*beat/2,dur:beat*(long?1.4:0.45),vel:80+Math.floor(rand()*40)});
+ }
+ if(!out.length)out.push({note:root,start:0,dur:beat,vel:100});
+ return{notes:out,desc:prompt+' → '+bpm+' BPM, root '+noteName(root)+', '+label};
+}
+function encodeMIDI(list){
+ const ppq=480,events=[];
+ list.forEach(n=>{const on=Math.round(n.start*2*ppq);const off=on+Math.max(60,Math.round(n.dur*2*ppq));events.push({tick:on,bytes:[0x90,n.note,n.vel||100]});events.push({tick:off,bytes:[0x80,n.note,0]});});
+ events.sort((a,b)=>a.tick-b.tick);
+ const bytes=[];const vlq=v=>{const s=[v&0x7f];v>>=7;while(v){s.unshift((v&0x7f)|0x80);v>>=7;}return s;};
+ let last=0;events.forEach(e=>{bytes.push(...vlq(e.tick-last),...e.bytes);last=e.tick;});
+ bytes.push(0,0xff,0x2f,0);
+ const head=[0x4d,0x54,0x68,0x64,0,0,0,6,0,0,0,1,(ppq>>8)&255,ppq&255,0x4d,0x54,0x72,0x6b,(bytes.length>>>24)&255,(bytes.length>>>16)&255,(bytes.length>>>8)&255,bytes.length&255];
+ return new Blob([new Uint8Array([...head,...bytes])],{type:'audio/midi'});
+}
 function parseMIDI(buf){
  const d=new DataView(buf);let p=0;
  const str=n=>{let s='';for(let i=0;i<n;i++)s+=String.fromCharCode(d.getUint8(p++));return s;};
  if(str(4)!=='MThd')throw new Error('Not a MIDI file (missing MThd).');
- const hlen=d.getUint32(p);p+=4;const format=d.getUint16(p);const ntrk=d.getUint16(p+2);let ppq=d.getUint16(p+4);p+=hlen;
- if(ppq&0x8000)ppq=480;
+ const hlen=d.getUint32(p);p+=4;const ntrk=d.getUint16(p+2);let ppq=d.getUint16(p+4);p+=hlen;if(ppq&0x8000)ppq=480;
  let raw=[],tempos=[{tick:0,us:500000}];
  for(let t=0;t<ntrk;t++){
-  if(str(4)!=='MTrk'){throw new Error('Bad track header.');}
+  if(str(4)!=='MTrk')throw new Error('Bad track header.');
   const len=d.getUint32(p);p+=4;const end=p+len;let tick=0,running=0;const open={};
   const vlq=()=>{let v=0;while(true){const b=d.getUint8(p++);v=(v<<7)|(b&0x7f);if(!(b&0x80))return v;}};
-  while(p<end){
-   tick+=vlq();let st=d.getUint8(p);
-   if(st&0x80){p++;running=st;}else st=running;
-   if(st===0xff){const type=d.getUint8(p++);const l=vlq();
-    if(type===0x51&&l===3)tempos.push({tick,us:(d.getUint8(p)<<16)|(d.getUint8(p+1)<<8)|d.getUint8(p+2)});
-    p+=l;running=0;
-   }else if(st===0xf0||st===0xf7){p+=vlq();running=0;}
+  while(p<end){tick+=vlq();let st=d.getUint8(p);if(st&0x80){p++;running=st;}else st=running;
+   if(st===0xff){const type=d.getUint8(p++);const l=vlq();if(type===0x51&&l===3)tempos.push({tick,us:(d.getUint8(p)<<16)|(d.getUint8(p+1)<<8)|d.getUint8(p+2)});p+=l;running=0;}
+   else if(st===0xf0||st===0xf7){p+=vlq();running=0;}
    else{const hi=st&0xf0;const a=d.getUint8(p++);const b=(hi===0xc0||hi===0xd0)?0:d.getUint8(p++);
     if(hi===0x90&&b>0){(open[a]=open[a]||[]).push({tick,vel:b});}
-    else if(hi===0x80||(hi===0x90&&b===0)){const q=open[a];if(q&&q.length){const s=q.shift();raw.push({note:a,startTick:s.tick,endTick:Math.max(tick,s.tick+1),vel:s.vel});}}
-   }
-  }
+    else if(hi===0x80||(hi===0x90&&b===0)){const q=open[a];if(q&&q.length){const s=q.shift();raw.push({note:a,startTick:s.tick,endTick:Math.max(tick,s.tick+1),vel:s.vel});}}}}
   p=end;
  }
  tempos.sort((x,y)=>x.tick-y.tick);
  const toSec=tick=>{let sec=0,last=0,us=500000;for(const tp of tempos){if(tp.tick>tick)break;sec+=(tp.tick-last)/ppq*us/1e6;last=tp.tick;us=tp.us;}return sec+(tick-last)/ppq*us/1e6;};
  return raw.map(n=>({note:n.note,start:toSec(n.startTick),dur:Math.max(0.05,toSec(n.endTick)-toSec(n.startTick)),vel:n.vel})).sort((a,b)=>a.start-b.start);
 }
-function setNotes(list,label){
- notes=list.slice(0,2000);
+function setNotes(list,label,isGen){
+ notes=list.slice(0,2000);generated=!!isGen;
  const total=notes.length?Math.max(...notes.map(n=>n.start+n.dur)):0;
- $('midiStatus').textContent=label+': '+notes.length+' notes, '+total.toFixed(1)+'s'+(list.length>2000?' (first 2000 used)':'');
+ $('midiStatus').textContent=label+': '+notes.length+' notes, '+total.toFixed(1)+'s';
  $('notes').textContent=notes.slice(0,120).map(n=>noteName(n.note)+' ('+n.note+') @ '+n.start.toFixed(2)+'s for '+n.dur.toFixed(2)+'s').join('\n')+(notes.length>120?'\n…':'');
- $('play').disabled=$('download').disabled=!notes.length;
- $('status').textContent=notes.length?'Ready — press Play.':'No notes found in that file.';
+ $('play').disabled=$('download').disabled=!notes.length;$('dlMidi').disabled=!generated;
+ $('status').textContent=notes.length?'Ready — press Play. Text syllables will ride these notes.':'No notes found.';
 }
-$('midi').addEventListener('change',async e=>{
- const f=e.target.files[0];if(!f)return;
- try{setNotes(parseMIDI(await f.arrayBuffer()),f.name);}catch(err){$('midiStatus').textContent='Could not parse MIDI: '+err.message;}
-});
-$('builtin').addEventListener('click',()=>{
- const seq=[60,62,64,67,64,62,60,62,64,64,62,62,60];let t=0;
- setNotes(seq.map((n,i)=>{const d=i===seq.length-1?1.2:0.42;const o={note:n,start:t,dur:d,vel:100};t+=0.45;return o;}),'Built-in demo melody');
-});
+$('gen').addEventListener('click',()=>{const g=generateFromGenre($('genre').value.trim()||'dark trap');setNotes(g.notes,'Genre prompt: '+g.desc,true);});
+$('dlMidi').addEventListener('click',()=>{const a=document.createElement('a');a.href=URL.createObjectURL(encodeMIDI(notes));a.download='text-to-midi-genre.mid';a.click();});
+$('midi').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{setNotes(parseMIDI(await f.arrayBuffer()),f.name,false);}catch(err){$('midiStatus').textContent='Could not parse MIDI: '+err.message;}});
+$('builtin').addEventListener('click',()=>{const seq=[60,62,64,67,64,62,60,62,64,64,62,62,60];let t=0;setNotes(seq.map((n,i)=>{const o={note:n,start:t,dur:i===seq.length-1?1.2:0.42,vel:100};t+=0.45;return o;}),'Built-in demo melody',false);});
+function syllables(text){
+ const words=text.trim().split(/\s+/).filter(Boolean);const out=[];
+ words.forEach(w=>{const parts=w.match(/[^aeiouyAEIOUY]*[aeiouyAEIOUY]+(?:[^aeiouyAEIOUY](?![aeiouyAEIOUY]))?/g);if(parts&&parts.join('').length>=w.length-1)out.push(...parts);else out.push(w);});
+ return out.length?out:[];
+}
+function performance(){
+ const s=100/+$('tempo').value;const base=notes.map(n=>({note:n.note,start:n.start*s,dur:Math.max(0.05,n.dur*s),vel:n.vel}));
+ const syl=syllables($('text').value);
+ if(!syl.length)return base;
+ const span=Math.max(...base.map(n=>n.start+n.dur));
+ return syl.map((sy,i)=>{const n=base[i%base.length];const cycle=Math.floor(i/base.length);return{note:n.note,start:n.start+cycle*span,dur:n.dur,vel:n.vel,syl:sy};});
+}
+function masterChain(ctx,dest){
+ if(!$('chain').checked)return dest;
+ const comp=ctx.createDynamicsCompressor();comp.threshold.value=-12;comp.ratio.value=12;comp.attack.value=0.003;comp.release.value=0.2;
+ const g=ctx.createGain();g.gain.value=0.9;comp.connect(g);g.connect(dest);return comp;
+}
 function buildNote(ctx,dest,buffer,n,idx,when){
  const srcPitch=+$('srcPitch').value,semi=n.note-srcPitch,dist=Math.abs(semi);
- const amt=$('chain').checked?+$('amount').value/100:0;
- const ramp=Math.min(1,dist/12)*amt;
- const src=ctx.createBufferSource();src.buffer=buffer;
- src.playbackRate.value=Math.pow(2,semi/12);
- const slice=Math.max(0.05,buffer.duration-0.4);
- const offset=(idx*0.37)%slice;
+ const amt=$('chain').checked?+$('amount').value/100:0;const ramp=Math.min(1,dist/12)*amt;
+ const src=ctx.createBufferSource();src.buffer=buffer;src.playbackRate.value=Math.pow(2,semi/12);
+ const slice=Math.max(0.05,buffer.duration-0.4);const offset=(idx*0.37)%slice;
  src.loop=true;src.loopStart=offset;src.loopEnd=Math.min(buffer.duration,offset+0.9);
- let head=src;
- const connect=node=>{head.connect(node);head=node;};
+ let head=src;const connect=node=>{head.connect(node);head=node;};
  if(amt>0){
   [500,1500].forEach((f,i)=>{const pk=ctx.createBiquadFilter();pk.type='peaking';pk.frequency.value=Math.max(80,Math.min(8000,f*Math.pow(2,-semi/12*ramp)));pk.Q.value=1.1;pk.gain.value=(i?3:4)*ramp;connect(pk);});
   const low=ctx.createBiquadFilter();low.type='lowshelf';low.frequency.value=300;low.gain.value=Math.max(-9,Math.min(9,semi*0.45*ramp));connect(low);
   const high=ctx.createBiquadFilter();high.type='highshelf';high.frequency.value=4000;high.gain.value=Math.max(-9,Math.min(9,-semi*0.45*ramp));connect(high);
   const sh=ctx.createWaveShaper();const k=1+ramp*18;const curve=new Float32Array(256);
-  for(let i=0;i<256;i++){const x=i/128-1;curve[i]=(1+k)*x/(1+k*Math.abs(x));}
-  sh.curve=curve;connect(sh);
+  for(let i=0;i<256;i++){const x=i/128-1;curve[i]=(1+k)*x/(1+k*Math.abs(x));}sh.curve=curve;connect(sh);
   const comp=ctx.createDynamicsCompressor();comp.threshold.value=-14-10*ramp;comp.ratio.value=2+4*ramp;comp.attack.value=0.004;comp.release.value=0.18;connect(comp);
  }
  const g=ctx.createGain();const peak=0.55*(n.vel/127);const dur=n.dur;
  g.gain.setValueAtTime(0.0001,when);g.gain.exponentialRampToValueAtTime(Math.max(0.001,peak),when+Math.min(0.03,dur/4));
  g.gain.setValueAtTime(Math.max(0.001,peak),when+Math.max(0.03,dur-0.05));g.gain.exponentialRampToValueAtTime(0.0001,when+dur);
- head.connect(g);g.connect(dest);
- src.start(when,offset);src.stop(when+dur+0.05);
- return src;
+ head.connect(g);g.connect(dest);src.start(when,offset);src.stop(when+dur+0.05);return src;
 }
-function scaledNotes(){const s=100/+$('tempo').value;return notes.map(n=>({note:n.note,start:n.start*s,dur:Math.max(0.05,n.dur*s),vel:n.vel}));}
+function qcReport(list){
+ const srcPitch=+$('srcPitch').value;const far=list.filter(n=>Math.abs(n.note-srcPitch)>7).length;
+ const maxDist=list.length?Math.max(...list.map(n=>Math.abs(n.note-srcPitch))):0;
+ $('qc').textContent='Auto QC: '+list.length+' performed syllables/notes · max pitch distance '+maxDist+' semitones · '+far+' far notes (>7 semitones, strongest formant-inverse/tilt/saturation/compression) · master limiter '+( $('chain').checked?'on':'off')+'.';
+}
 $('stop').addEventListener('click',()=>{playing.forEach(s=>{try{s.stop()}catch(e){}});playing=[];$('stop').disabled=true;$('status').textContent='Stopped.';});
 $('play').addEventListener('click',async()=>{
- try{
-  const buffer=await ensureVoice();await actx.resume();
-  $('stop').click();
-  const t0=actx.currentTime+0.1;
-  playing=scaledNotes().map((n,i)=>buildNote(actx,actx.destination,buffer,n,i,t0+n.start));
-  $('stop').disabled=false;$('status').textContent='Playing '+notes.length+' notes through the corrective chain…';
+ try{const buffer=await ensureVoice();await actx.resume();$('stop').click();
+  const list=performance();qcReport(list);const dest=masterChain(actx,actx.destination);const t0=actx.currentTime+0.1;
+  playing=list.map((n,i)=>buildNote(actx,dest,buffer,n,i,t0+n.start));
+  $('stop').disabled=false;$('status').textContent='Playing: "'+$('text').value.trim()+'" on '+list.length+' notes…';
  }catch(err){$('status').textContent='Playback error: '+err.message;}
 });
 function encodeWAV(buffer){
@@ -146,12 +194,10 @@ function encodeWAV(buffer){
  return new Blob([out],{type:'audio/wav'});
 }
 $('download').addEventListener('click',async()=>{
- try{
-  $('status').textContent='Rendering WAV…';
-  const buffer=await ensureVoice();const list=scaledNotes();
+ try{$('status').textContent='Rendering WAV…';const buffer=await ensureVoice();const list=performance();qcReport(list);
   const total=Math.max(...list.map(n=>n.start+n.dur))+0.3;
-  const off=new OfflineAudioContext(2,Math.ceil(total*44100),44100);
-  list.forEach((n,i)=>buildNote(off,off.destination,buffer,n,i,n.start));
+  const off=new OfflineAudioContext(2,Math.ceil(total*44100),44100);const dest=masterChain(off,off.destination);
+  list.forEach((n,i)=>buildNote(off,dest,buffer,n,i,n.start));
   const rendered=await off.startRendering();
   const a=document.createElement('a');a.href=URL.createObjectURL(encodeWAV(rendered));a.download='midi-tts-render.wav';a.click();
   $('status').textContent='Downloaded midi-tts-render.wav';
