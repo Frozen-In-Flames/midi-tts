@@ -427,3 +427,29 @@ window.stopAll=function(){try{playing.forEach(s=>{try{s.stop();}catch(e){}});}ca
 document.addEventListener('DOMContentLoaded',()=>{setTimeout(()=>{if(notes&&notes.length)setNotes(notes,'MIDI ready');},50);});
 setTimeout(()=>{if(notes&&notes.length)setNotes(notes,'MIDI ready');},300);
 </script>
+<script>
+/* The original syllabify/midiName helpers are closure-scoped, not global,
+   so the Dec 21 fix script defines its own. Fallbacks for the label and
+   master-chain helpers are only installed if the originals are absent. */
+window.syllabify=function(text){
+ return String(text||'').trim().split(/\s+/).filter(Boolean).flatMap(w=>{
+  const m=w.match(/[^aeiouy]*[aeiouy]+[^aeiouy]*/gi);
+  return (m&&m.length)?m:[w];});
+};
+window.midiName=function(n){const names=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+ return names[((n%12)+12)%12]+(Math.floor(n/12)-1)+' ('+n+')';};
+if(typeof refreshLabels!=='function'){
+ window.refreshLabels=function(){
+  const t=$('tempo'),s=$('srcPitch');
+  if(t&&$('tempoVal'))$('tempoVal').textContent=t.value+'%';
+  if(s&&$('srcVal'))$('srcVal').textContent=s.value+' ('+midiName(+s.value)+')';};
+}
+if(typeof masterChain!=='function'){
+ window.masterChain=function(ctx,dest){
+  const g=ctx.createGain();g.gain.value=0.9;
+  const comp=ctx.createDynamicsCompressor();
+  comp.threshold.value=-18;comp.ratio.value=4;
+  g.connect(comp);comp.connect(dest);return g;};
+}
+setTimeout(()=>{if(notes&&notes.length)setNotes(notes,'MIDI ready');},350);
+</script>
