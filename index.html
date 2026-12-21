@@ -453,3 +453,47 @@ if(typeof masterChain!=='function'){
 }
 setTimeout(()=>{if(notes&&notes.length)setNotes(notes,'MIDI ready');},350);
 </script>
+<script>
+/* Final Dec 21 rebind: some original handlers attach on DOMContentLoaded,
+   after the fix script clones the buttons, which left a second (old) WAV
+   handler on the cloned button. Re-clone after DOMContentLoaded so exactly
+   one handler remains, and both Play and WAV use this one schedule(). */
+(function(){
+const LEAD=0.1,TAIL=0.3;
+function schedule(ctx,dest,buffer,list,t0){return list.map((n,i)=>buildNote(ctx,dest,buffer,n,i,t0+n.start));}
+function spanOf(list){return list.length?Math.max(...list.map(n=>n.start+n.dur)):0;}
+function bind(){
+ const playOld=$('play'),play=playOld.cloneNode(true);playOld.replaceWith(play);
+ play.addEventListener('click',async()=>{
+  try{$('status').textContent='Loading Aries voice...';const buffer=await ensureVoice();
+   if(actx.state==='suspended')await actx.resume();
+   stopAll();const list=performance();if(!list.length)throw new Error('No MIDI notes loaded');
+   playing=schedule(actx,masterChain(actx,actx.destination),buffer,list,actx.currentTime+LEAD);
+   window.__midiTtsLastRender={kind:'playback',duration:LEAD+spanOf(list),sampleRate:actx.sampleRate,notes:list.length,tempo:+$('tempo').value};
+   $('stop').disabled=false;$('qc').textContent=qcReport(list);
+   $('status').textContent='Playing '+list.length+' syllables - '+spanOf(list).toFixed(2)+'s at tempo '+$('tempo').value+'% - '+actx.sampleRate+' Hz.';
+  }catch(e){$('status').textContent='Playback error: '+e.message;}});
+ const dlOld=$('dlWav'),dl=dlOld.cloneNode(true);dlOld.replaceWith(dl);
+ dl.addEventListener('click',async()=>{
+  try{$('status').textContent='Rendering WAV (identical schedule to playback)...';
+   const buffer=await ensureVoice();const list=performance();
+   if(!list.length)throw new Error('No MIDI notes loaded');
+   const rate=actx.sampleRate,total=LEAD+spanOf(list)+TAIL;
+   const off=new OfflineAudioContext(2,Math.ceil(total*rate),rate);
+   schedule(off,masterChain(off,off.destination),buffer,list,LEAD);
+   const rendered=await off.startRendering();
+   const blob=encodeWAV(rendered),a=document.createElement('a');
+   a.href=URL.createObjectURL(blob);a.download='midi-tts-render.wav';a.click();
+   setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+   window.__midiTtsLastRender={kind:'wav',duration:rendered.duration,sampleRate:rendered.sampleRate,notes:list.length,tempo:+$('tempo').value,bytes:blob.size};
+   $('qc').textContent=qcReport(list);
+   $('status').textContent='Downloaded midi-tts-render.wav - '+rendered.duration.toFixed(2)+'s ('+spanOf(list).toFixed(2)+'s performance + '+LEAD+'s lead-in + '+TAIL+'s tail, same schedule as playback) - '+rendered.sampleRate+' Hz stereo - '+list.length+' syllables - tempo '+$('tempo').value+'% - '+Math.round(blob.size/1024)+' KB.';
+  }catch(e){$('status').textContent='WAV render error: '+e.message;}});
+ ['tempo','srcPitch','text'].forEach(id=>{const el=$(id);if(!el)return;
+  const upd=()=>{try{if(notes&&notes.length)$('qc').textContent=qcReport(performance());}catch(e){}};
+  el.addEventListener('input',upd);el.addEventListener('change',upd);});
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(bind,100));
+else setTimeout(bind,100);
+})();
+</script>
