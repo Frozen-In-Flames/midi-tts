@@ -420,3 +420,10 @@ replaceButton('dlWav',async()=>{
 if(notes.length)setNotes(notes,'MIDI ready');
 })();
 </script>
+<script>
+/* Correction to Dec 21 fix: the original code had no stopAll() helper, and
+   genre generation overwrites the status after the fix script first runs. */
+window.stopAll=function(){try{playing.forEach(s=>{try{s.stop();}catch(e){}});}catch(e){}playing=[];};
+document.addEventListener('DOMContentLoaded',()=>{setTimeout(()=>{if(notes&&notes.length)setNotes(notes,'MIDI ready');},50);});
+setTimeout(()=>{if(notes&&notes.length)setNotes(notes,'MIDI ready');},300);
+</script>
