@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MIDI TTS — Live Demo · Frozen-In-Flames</title>
+<style>body{font-family:system-ui,sans-serif;background:#0d1117;color:#e6edf3;max-width:880px;margin:0 auto;padding:24px;line-height:1.55}h1{margin-bottom:4px}.sub{color:#9da7b3}.card{background:#161b22;border:1px solid #30363d;border-radius:12px;padding:18px;margin:16px 0}button{background:#238636;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:16px;cursor:pointer;margin:4px}button:disabled{background:#30363d;cursor:not-allowed}button.alt{background:#21262d;border:1px solid #30363d}input,select{background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:8px}label{display:block;margin:10px 0 4px}.warn{border-left:4px solid #d29922;padding:8px 12px;background:#161b22}#notes{white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:13px;max-height:220px;overflow:auto}a{color:#58a6ff}</style></head>
+<body>
+<h1>🎤 MIDI TTS — Live Demo</h1>
+<p class="sub">Bring your own MIDI file and hear the Aries TTS voice sing/rap its notes. Everything runs in your browser — your MIDI never leaves your device. Published December 21, 2026.</p>
+<div class="warn"><strong>Honest labels:</strong> this is a prototype. Formants shift with pitch in this build, so vowel color changes on far notes. Formant-preserving PSOLA is the next build. The corrective chain below compensates; it does not make this formant-preserving.</div>
+<div class="card">
+<h2>1. Your MIDI file</h2>
+<input type="file" id="midi" accept=".mid,.midi,audio/midi">
+<button class="alt" id="builtin">No file? Load built-in demo melody</button>
+<p id="midiStatus">No MIDI loaded yet.</p>
+<div id="notes"></div>
+</div>
+<div class="card">
+<h2>2. Voice &amp; settings</h2>
+<p>Default voice: the bundled Aries TTS demo (<code>midi-tts-demo.wav</code> in this repo). Optionally replace it with your own voice recording:</p>
+<input type="file" id="voice" accept="audio/*">
+<label>Source pitch of the voice (MIDI note it was spoken/sung near): <input type="number" id="srcPitch" value="60" min="24" max="96"> <span id="srcName"></span></label>
+<label><input type="checkbox" id="chain" checked> Corrective chain (formant inverse → tilt EQ → saturation → compression, mapped to pitch distance)</label>
+<label>Correction amount: <input type="range" id="amount" min="0" max="150" value="100"> <span id="amountVal">100%</span></label>
+<label>Tempo scale: <input type="range" id="tempo" min="50" max="200" value="100"> <span id="tempoVal">100%</span></label>
+</div>
+<div class="card">
+<h2>3. Hear it</h2>
+<button id="play" disabled>▶ Play</button>
+<button id="stop" class="alt" disabled>⏹ Stop</button>
+<button id="download" class="alt" disabled>⬇ Download WAV</button>
+<p id="status">Load a MIDI file to enable playback.</p>
+</div>
+<p><a href="https://github.com/Frozen-In-Flames/midi-tts">Repository</a> · <a href="https://github.com/Frozen-In-Flames/aries-voice-tts">aries-voice-tts</a></p>
+<script>
+const $=id=>document.getElementById(id);
+let notes=[],voiceBuffer=null,actx=null,playing=[];
+const NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const noteName=n=>NAMES[n%12]+(Math.floor(n/12)-1);
+function refreshLabels(){$('srcName').textContent='('+noteName(+$('srcPitch').value)+')';$('amountVal').textContent=$('amount').value+'%';$('tempoVal').textContent=$('tempo').value+'%';}
+document.querySelectorAll('input').forEach(el=>el.addEventListener('input',refreshLabels));refreshLabels();
+async function ensureVoice(){
+ if(voiceBuffer)return voiceBuffer;
+ actx=actx||new (window.AudioContext||window.webkitAudioContext)();
+ $('status').textContent='Loading bundled Aries voice…';
+ const r=await fetch('midi-tts-demo.wav');
+ if(!r.ok)throw new Error('Could not load midi-tts-demo.wav ('+r.status+'). Upload a voice file instead.');
+ voiceBuffer=await actx.decodeAudioData(await r.arrayBuffer());
+ return voiceBuffer;
+}
+$('voice').addEventListener('change',async e=>{
+ const f=e.target.files[0];if(!f)return;
+ actx=actx||new (window.AudioContext||window.webkitAudioContext)();
+ voiceBuffer=await actx.decodeAudioData(await f.arrayBuffer());
+ $('status').textContent='Custom voice loaded: '+f.name+' ('+voiceBuffer.duration.toFixed(2)+'s)';
+});
+function parseMIDI(buf){
+ const d=new DataView(buf);let p=0;
+ const str=n=>{let s='';for(let i=0;i<n;i++)s+=String.fromCharCode(d.getUint8(p++));return s;};
+ if(str(4)!=='MThd')throw new Error('Not a MIDI file (missing MThd).');
+ const hlen=d.getUint32(p);p+=4;const format=d.getUint16(p);const ntrk=d.getUint16(p+2);let ppq=d.getUint16(p+4);p+=hlen;
+ if(ppq&0x8000)ppq=480;
+ let raw=[],tempos=[{tick:0,us:500000}];
+ for(let t=0;t<ntrk;t++){
+  if(str(4)!=='MTrk'){throw new Error('Bad track header.');}
+  const len=d.getUint32(p);p+=4;const end=p+len;let tick=0,running=0;const open={};
+  const vlq=()=>{let v=0;while(true){const b=d.getUint8(p++);v=(v<<7)|(b&0x7f);if(!(b&0x80))return v;}};
+  while(p<end){
+   tick+=vlq();let st=d.getUint8(p);
+   if(st&0x80){p++;running=st;}else st=running;
+   if(st===0xff){const type=d.getUint8(p++);const l=vlq();
+    if(type===0x51&&l===3)tempos.push({tick,us:(d.getUint8(p)<<16)|(d.getUint8(p+1)<<8)|d.getUint8(p+2)});
+    p+=l;running=0;
+   }else if(st===0xf0||st===0xf7){p+=vlq();running=0;}
+   else{const hi=st&0xf0;const a=d.getUint8(p++);const b=(hi===0xc0||hi===0xd0)?0:d.getUint8(p++);
+    if(hi===0x90&&b>0){(open[a]=open[a]||[]).push({tick,vel:b});}
+    else if(hi===0x80||(hi===0x90&&b===0)){const q=open[a];if(q&&q.length){const s=q.shift();raw.push({note:a,startTick:s.tick,endTick:Math.max(tick,s.tick+1),vel:s.vel});}}
+   }
+  }
+  p=end;
+ }
+ tempos.sort((x,y)=>x.tick-y.tick);
+ const toSec=tick=>{let sec=0,last=0,us=500000;for(const tp of tempos){if(tp.tick>tick)break;sec+=(tp.tick-last)/ppq*us/1e6;last=tp.tick;us=tp.us;}return sec+(tick-last)/ppq*us/1e6;};
+ return raw.map(n=>({note:n.note,start:toSec(n.startTick),dur:Math.max(0.05,toSec(n.endTick)-toSec(n.startTick)),vel:n.vel})).sort((a,b)=>a.start-b.start);
+}
+function setNotes(list,label){
+ notes=list.slice(0,2000);
+ const total=notes.length?Math.max(...notes.map(n=>n.start+n.dur)):0;
+ $('midiStatus').textContent=label+': '+notes.length+' notes, '+total.toFixed(1)+'s'+(list.length>2000?' (first 2000 used)':'');
+ $('notes').textContent=notes.slice(0,120).map(n=>noteName(n.note)+' ('+n.note+') @ '+n.start.toFixed(2)+'s for '+n.dur.toFixed(2)+'s').join('\n')+(notes.length>120?'\n…':'');
+ $('play').disabled=$('download').disabled=!notes.length;
+ $('status').textContent=notes.length?'Ready — press Play.':'No notes found in that file.';
+}
+$('midi').addEventListener('change',async e=>{
+ const f=e.target.files[0];if(!f)return;
+ try{setNotes(parseMIDI(await f.arrayBuffer()),f.name);}catch(err){$('midiStatus').textContent='Could not parse MIDI: '+err.message;}
+});
+$('builtin').addEventListener('click',()=>{
+ const seq=[60,62,64,67,64,62,60,62,64,64,62,62,60];let t=0;
+ setNotes(seq.map((n,i)=>{const d=i===seq.length-1?1.2:0.42;const o={note:n,start:t,dur:d,vel:100};t+=0.45;return o;}),'Built-in demo melody');
+});
+function buildNote(ctx,dest,buffer,n,idx,when){
+ const srcPitch=+$('srcPitch').value,semi=n.note-srcPitch,dist=Math.abs(semi);
+ const amt=$('chain').checked?+$('amount').value/100:0;
+ const ramp=Math.min(1,dist/12)*amt;
+ const src=ctx.createBufferSource();src.buffer=buffer;
+ src.playbackRate.value=Math.pow(2,semi/12);
+ const slice=Math.max(0.05,buffer.duration-0.4);
+ const offset=(idx*0.37)%slice;
+ src.loop=true;src.loopStart=offset;src.loopEnd=Math.min(buffer.duration,offset+0.9);
+ let head=src;
+ const connect=node=>{head.connect(node);head=node;};
+ if(amt>0){
+  [500,1500].forEach((f,i)=>{const pk=ctx.createBiquadFilter();pk.type='peaking';pk.frequency.value=Math.max(80,Math.min(8000,f*Math.pow(2,-semi/12*ramp)));pk.Q.value=1.1;pk.gain.value=(i?3:4)*ramp;connect(pk);});
+  const low=ctx.createBiquadFilter();low.type='lowshelf';low.frequency.value=300;low.gain.value=Math.max(-9,Math.min(9,semi*0.45*ramp));connect(low);
+  const high=ctx.createBiquadFilter();high.type='highshelf';high.frequency.value=4000;high.gain.value=Math.max(-9,Math.min(9,-semi*0.45*ramp));connect(high);
+  const sh=ctx.createWaveShaper();const k=1+ramp*18;const curve=new Float32Array(256);
+  for(let i=0;i<256;i++){const x=i/128-1;curve[i]=(1+k)*x/(1+k*Math.abs(x));}
+  sh.curve=curve;connect(sh);
+  const comp=ctx.createDynamicsCompressor();comp.threshold.value=-14-10*ramp;comp.ratio.value=2+4*ramp;comp.attack.value=0.004;comp.release.value=0.18;connect(comp);
+ }
+ const g=ctx.createGain();const peak=0.55*(n.vel/127);const dur=n.dur;
+ g.gain.setValueAtTime(0.0001,when);g.gain.exponentialRampToValueAtTime(Math.max(0.001,peak),when+Math.min(0.03,dur/4));
+ g.gain.setValueAtTime(Math.max(0.001,peak),when+Math.max(0.03,dur-0.05));g.gain.exponentialRampToValueAtTime(0.0001,when+dur);
+ head.connect(g);g.connect(dest);
+ src.start(when,offset);src.stop(when+dur+0.05);
+ return src;
+}
+function scaledNotes(){const s=100/+$('tempo').value;return notes.map(n=>({note:n.note,start:n.start*s,dur:Math.max(0.05,n.dur*s),vel:n.vel}));}
+$('stop').addEventListener('click',()=>{playing.forEach(s=>{try{s.stop()}catch(e){}});playing=[];$('stop').disabled=true;$('status').textContent='Stopped.';});
+$('play').addEventListener('click',async()=>{
+ try{
+  const buffer=await ensureVoice();await actx.resume();
+  $('stop').click();
+  const t0=actx.currentTime+0.1;
+  playing=scaledNotes().map((n,i)=>buildNote(actx,actx.destination,buffer,n,i,t0+n.start));
+  $('stop').disabled=false;$('status').textContent='Playing '+notes.length+' notes through the corrective chain…';
+ }catch(err){$('status').textContent='Playback error: '+err.message;}
+});
+function encodeWAV(buffer){
+ const ch=Math.min(2,buffer.numberOfChannels),len=buffer.length*ch*2+44,out=new ArrayBuffer(len),v=new DataView(out);
+ const ws=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));};
+ ws(0,'RIFF');v.setUint32(4,len-8,true);ws(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);
+ v.setUint16(22,ch,true);v.setUint32(24,buffer.sampleRate,true);v.setUint32(28,buffer.sampleRate*ch*2,true);
+ v.setUint16(32,ch*2,true);v.setUint16(34,16,true);ws(36,'data');v.setUint32(40,len-44,true);
+ let o=44;const chans=[];for(let c=0;c<ch;c++)chans.push(buffer.getChannelData(c));
+ for(let i=0;i<buffer.length;i++)for(let c=0;c<ch;c++){const s=Math.max(-1,Math.min(1,chans[c][i]));v.setInt16(o,s*0x7fff,true);o+=2;}
+ return new Blob([out],{type:'audio/wav'});
+}
+$('download').addEventListener('click',async()=>{
+ try{
+  $('status').textContent='Rendering WAV…';
+  const buffer=await ensureVoice();const list=scaledNotes();
+  const total=Math.max(...list.map(n=>n.start+n.dur))+0.3;
+  const off=new OfflineAudioContext(2,Math.ceil(total*44100),44100);
+  list.forEach((n,i)=>buildNote(off,off.destination,buffer,n,i,n.start));
+  const rendered=await off.startRendering();
+  const a=document.createElement('a');a.href=URL.createObjectURL(encodeWAV(rendered));a.download='midi-tts-render.wav';a.click();
+  $('status').textContent='Downloaded midi-tts-render.wav';
+ }catch(err){$('status').textContent='Render error: '+err.message;}
+});
+</script></body></html>
