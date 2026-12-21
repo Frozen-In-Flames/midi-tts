@@ -1,2 +1,68 @@
 # midi-tts
-MIDI TTS prototype: fine-tuned TTS pitch-shifted to MIDI notes, with corrective-chain design and demo audio. Formants shift in this prototype; formant-preserving PSOLA is the next build.
+
+**Published December 21, 2026 — publish word given by Aries.**
+
+MIDI TTS is a prototype that takes fine-tuned text-to-speech output and pitch-shifts it to MIDI notes, so spoken/sung text can be placed on a musical grid.
+
+## What's here
+
+- `midi_tts.py` — prototype script
+- `midi-tts-demo.wav` — demo audio rendered from the prototype
+- This README — design notes, corrective-chain design, and honest status labels
+
+Related voice work: [aries-voice-tts](https://github.com/Frozen-In-Flames/aries-voice-tts)
+
+## Honest status labels
+
+- **Prototype, not a finished instrument.** This is a first working path from fine-tuned TTS to MIDI-targeted pitch.
+- **Formants shift in this prototype.** Pitch-shifting moves formants with pitch, so vowel color and perceived vocal-tract size change as notes move away from the source pitch. This is not formant-preserving synthesis.
+- **Formant-preserving PSOLA is the next build.** The planned next step is a PSOLA-based (pitch-synchronous overlap-add) path intended to move pitch while preserving formant structure.
+- No claim is made here that the corrective chain below is already fully implemented in the prototype script; it is the design for compensating the artifacts the prototype exposes.
+
+## How it works (prototype)
+
+1. Generate speech with the fine-tuned TTS voice.
+2. Choose target MIDI note(s) for the phrase.
+3. Pitch-shift the TTS audio toward each target note (semitone distance = target MIDI note − source pitch in MIDI terms).
+4. Render the result as audio (`midi-tts-demo.wav` is an example render).
+
+## Corrective chain design
+
+The farther the target note is from the source pitch, the stronger the artifacts — shifted formants, thinning or thickening of the voice, harshness, and level instability. The corrective chain is therefore **mapped to pitch distance**: every stage's amount scales with the absolute semitone distance from the source, rather than using one fixed setting for all notes.
+
+Let `d` = absolute pitch distance in semitones. A suggested mapping shape is a soft ramp: near `d = 0` corrections approach bypass; amounts rise through the first octave and saturate beyond it so extreme shifts do not over-correct into new artifacts.
+
+### 1. Formant inverse
+
+Counter-shift the spectral envelope opposite to the pitch move. When pitch is shifted up, formants have moved up with it; the inverse stage pulls the envelope back down toward the source vowel positions (and vice versa for downward shifts). Amount scales with `d`, capped so the correction never exceeds the original formant displacement.
+
+### 2. Tilt EQ
+
+Pitch-shifting tilts perceived brightness: upward shifts tend to sound thinner/brighter, downward shifts darker/heavier. A tilt EQ (gentle low/high shelf seesaw around a mid pivot) compensates in the opposite direction, with slope in dB per octave proportional to signed pitch distance.
+
+### 3. Saturation
+
+Mild harmonic saturation restores body and presence lost to shifting, especially on larger moves. Drive increases with `d` but stays low near the source pitch to avoid coloring unshifted or near-unshifted notes. Saturation also helps the voice sit as an instrument rather than exposed shifted speech.
+
+### 4. Compression
+
+Level and transient consistency degrade as shift distance grows. Compression ratio/threshold mapping tightens with `d`: gentle or bypassed near the source, firmer control on far notes, with makeup gain matched so corrected notes do not jump in loudness across a melody.
+
+### Mapping summary
+
+| Stage | Near source (small d) | Far from source (large d) |
+| --- | --- | --- |
+| Formant inverse | ~bypass | Strong counter-shift, capped at original displacement |
+| Tilt EQ | Flat | Opposite tilt proportional to signed distance |
+| Saturation | Minimal | More drive for body/presence |
+| Compression | Gentle / bypass | Firmer ratio, lower threshold, matched makeup gain |
+
+## Next build
+
+- Formant-preserving PSOLA pitch path, replacing naive shifting as the primary engine
+- Implement and tune the corrective chain above against listening tests across pitch distances
+- Note-by-note rendering with per-note correction amounts derived from each note's distance
+
+## License / ownership note
+
+Published by Frozen-In-Flames (Aries). See the repository for any license file added by the owner; no license is asserted by this README alone.
