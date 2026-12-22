@@ -8,6 +8,8 @@ MIDI TTS is a prototype that takes fine-tuned text-to-speech output and pitch-sh
 
 - `midi_tts.py` — prototype script
 - `midi-tts-demo.wav` — demo audio rendered from the prototype
+- `index.html` plus `src/schedule.js` and `src/player.js` — browser demo with one shared playback/WAV schedule
+- `tests/schedule.test.mjs` — regression tests for tempo scaling, monophonic syllable assignment, overlap prevention, pitch folding, and identical playback/WAV scheduling
 - This README — design notes, corrective-chain design, and honest status labels
 
 Related voice work: [aries-voice-tts](https://github.com/Frozen-In-Flames/aries-voice-tts)
@@ -79,3 +81,7 @@ Both prompts are in the demo:
 Optional MIDI upload overrides the genre prompt and controls pitch and cadence. The corrective chain runs automatically as audio-engineering QC. Play in the browser; download the WAV render and the generated `.mid`.
 
 Full pipeline documentation: [PIPELINE.md](PIPELINE.md) — text → TTS → MIDI pitch → corrective chain → sing/rap output.
+
+## Schedule regression tests
+
+Run `npm test`. The tests prove that tempo scales note starts, durations, cycles, and total span; simultaneous MIDI notes reduce to the highest melody note per onset; syllables stay in order without overlap; performed pitch distance is folded/clamped to 12 semitones; and playback and WAV rendering consume identical scheduled starts and notes. Audible browser playback still depends on the visitor's audio device and is not claimed by these headless tests.

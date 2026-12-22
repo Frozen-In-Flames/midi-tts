@@ -46,6 +46,14 @@ Optional MIDI upload overrides the genre prompt.</div>
 <script>
 const $=id=>document.getElementById(id);
 let notes=[],voiceBuffer=null,actx=null,playing=[],generated=false;
+window.MidiTtsApp={
+ get notes(){return notes;},set notes(v){notes=v;},
+ get generated(){return generated;},set generated(v){generated=v;},
+ get actx(){return actx;},get playing(){return playing;},set playing(v){playing=v;},
+ ensureVoice:()=>ensureVoice(),buildNote:(...a)=>buildNote(...a),
+ masterChain:(...a)=>masterChain(...a),encodeWAV:b=>encodeWAV(b),
+ stopAll(){playing.forEach(x=>{try{x.stop()}catch(e){}});playing=[];}
+};
 const NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 const noteName=n=>NAMES[n%12]+(Math.floor(n/12)-1);
 function refreshLabels(){$('srcName').textContent='('+noteName(+$('srcPitch').value)+')';$('amountVal').textContent=$('amount').value+'%';$('tempoVal').textContent=$('tempo').value+'%';}
@@ -151,7 +159,7 @@ function masterChain(ctx,dest){
  const g=ctx.createGain();g.gain.value=0.9;comp.connect(g);g.connect(dest);return comp;
 }
 function buildNote(ctx,dest,buffer,n,idx,when){
- const srcPitch=+$('srcPitch').value,semi=n.note-srcPitch,dist=Math.abs(semi);
+ const srcPitch=+$('srcPitch').value;let semi=typeof n.semi==='number'?n.semi:n.note-srcPitch;while(semi>12)semi-=12;while(semi<-12)semi+=12;semi=Math.max(-12,Math.min(12,semi));const dist=Math.abs(semi);
  const amt=$('chain').checked?+$('amount').value/100:0;const ramp=Math.min(1,dist/12)*amt;
  const src=ctx.createBufferSource();src.buffer=buffer;src.playbackRate.value=Math.pow(2,semi/12);
  const slice=Math.max(0.05,buffer.duration-0.4);const offset=(idx*0.37)%slice;
@@ -262,238 +270,4 @@ $('download').addEventListener('click',async()=>{
  };
 })();
 </script>
-<script>
-// Play handler that never hangs waiting for AudioContext.resume().
-(function(){
- const old=document.getElementById('play');const btn=old.cloneNode(true);old.replaceWith(btn);
- btn.addEventListener('click',async()=>{
-  try{
-   const buffer=await ensureVoice();
-   await Promise.race([actx.resume(),new Promise(r=>setTimeout(r,800))]);
-   document.getElementById('stop').click();
-   const list=performance();qcReport(list);
-   const dest=masterChain(actx,actx.destination);const t0=actx.currentTime+0.1;
-   playing=list.map((n,i)=>buildNote(actx,dest,buffer,n,i,t0+n.start));
-   document.getElementById('stop').disabled=false;
-   document.getElementById('status').textContent='Playing: "'+document.getElementById('text').value.trim()+'" on '+list.length+' notes…';
-  }catch(err){document.getElementById('status').textContent='Playback error: '+err.message;}
- });
-})();
-</script>
-<script>
-// Tolerate browsers/devices where AudioContext.resume() rejects (no audio output): still schedule + report QC.
-(function(){
- const old=document.getElementById('play');const btn=old.cloneNode(true);old.replaceWith(btn);
- btn.addEventListener('click',async()=>{
-  try{
-   const buffer=await ensureVoice();
-   try{await Promise.race([actx.resume(),new Promise(r=>setTimeout(r,800))]);}catch(e){/* no audio device: continue */}
-   document.getElementById('stop').click();
-   const list=performance();qcReport(list);
-   const dest=masterChain(actx,actx.destination);const t0=actx.currentTime+0.1;
-   playing=list.map((n,i)=>buildNote(actx,dest,buffer,n,i,t0+n.start));
-   document.getElementById('stop').disabled=false;
-   document.getElementById('status').textContent='Playing: "'+document.getElementById('text').value.trim()+'" on '+list.length+' notes…';
-  }catch(err){document.getElementById('status').textContent='Playback error: '+err.message;}
- });
-})();
-</script>
-<script>
-/* Dec 21 2026 Aries-test fixes.
-   1) WAV download and playback now share ONE schedule() render path: same
-      performance plan, same buildNote voice segments, same 0.10s lead-in, and
-      the offline render uses the live AudioContext sample rate instead of a
-      hardcoded 44100 Hz that differed from playback.
-   2) Tempo scales melody note start times AND durations, and each voice
-      segment is sized from the (tempo-scaled) note duration, so speech
-      timing speeds/slows with the MIDI instead of only being cut short.
-   3) Polyphonic MIDI is reduced to a monophonic melody line (highest note
-      per simultaneous onset), pitch distance is octave-folded/clamped to
-      <=12 semitones, one syllable per onset in order, durations capped at
-      the next onset so syllables never overlap. */
-(function(){
-const LEAD=0.1,TAIL=0.3,MAX_SEMI=12,ONSET_EPS=0.03;
-function foldSemi(note,src){let s=note-src;while(s>MAX_SEMI)s-=12;while(s<-MAX_SEMI)s+=12;return Math.max(-MAX_SEMI,Math.min(MAX_SEMI,s));}
-function melodyLine(list){
- if(!list||!list.length)return[];
- const sorted=[...list].filter(n=>isFinite(n.start)&&isFinite(n.note)).sort((a,b)=>a.start-b.start||b.note-a.note);
- const groups=[];
- for(const n of sorted){const g=groups[groups.length-1];
-  if(g&&n.start-g.start<=ONSET_EPS){if(n.note>g.note){g.note=n.note;g.vel=n.vel;}g.dur=Math.max(g.dur,n.dur||0.25);}
-  else groups.push({start:n.start,dur:n.dur||0.25,note:n.note,vel:n.vel});}
- const t0=groups[0].start;
- return groups.map((g,i)=>{const next=groups[i+1];let dur=Math.max(0.05,g.dur);
-  if(next)dur=Math.min(dur,Math.max(0.04,(next.start-g.start)*0.92));
-  return{start:g.start-t0,dur,note:g.note,vel:g.vel};});
-}
-window.__midiTtsMelody=()=>melodyLine(notes);
-performance=function(){
- const tempo=+$('tempo').value||100,scale=100/tempo,src=+$('srcPitch').value||57;
- const base=melodyLine(notes).map(n=>({start:n.start*scale,dur:n.dur*scale,note:n.note,vel:n.vel,semi:foldSemi(n.note,src),rawSemi:n.note-src,tempoScale:scale}));
- const syl=syllabify($('text').value);
- if(!base.length)return base;
- if(!syl.length)return base.map(n=>({...n,syl:''}));
- const span=base[base.length-1].start+base[base.length-1].dur,cycleLen=span+0.3*scale;
- return syl.map((s,i)=>{const n=base[i%base.length],cycle=Math.floor(i/base.length);
-  return{...n,start:n.start+cycle*cycleLen,syl:s};});
-};
-buildNote=function(ctx,dest,buffer,n,idx,when){
- const src=+$('srcPitch').value||57;
- const semi=(typeof n.semi==='number')?n.semi:foldSemi(n.note,src);
- const rate=Math.pow(2,semi/12),dur=Math.max(0.04,n.dur);
- const source=ctx.createBufferSource();source.buffer=buffer;source.playbackRate.value=rate;
- const seg=Math.min(buffer.duration,Math.max(0.08,dur*rate));
- let offset=(idx*0.37)%buffer.duration;
- if(offset+seg>buffer.duration)offset=Math.max(0,buffer.duration-seg);
- source.loop=true;source.loopStart=offset;source.loopEnd=Math.min(buffer.duration,offset+seg);
- const g=ctx.createGain(),peak=0.55+0.45*((n.vel||90)/127);
- const a=Math.min(0.03,dur/4),relStart=when+Math.max(a,dur-Math.min(0.05,dur/3));
- g.gain.setValueAtTime(0.0001,when);
- g.gain.exponentialRampToValueAtTime(Math.max(0.01,peak),when+a);
- g.gain.setValueAtTime(Math.max(0.01,peak),relStart);
- g.gain.exponentialRampToValueAtTime(0.0001,when+dur);
- source.connect(g);g.connect(dest);
- source.start(when,offset);source.stop(when+dur+0.02);
- return source;
-};
-function schedule(ctx,dest,buffer,list,t0){return list.map((n,i)=>buildNote(ctx,dest,buffer,n,i,t0+n.start));}
-function planInfo(list){
- const span=list.length?Math.max(...list.map(n=>n.start+n.dur)):0;
- const rawMax=list.length?Math.max(...list.map(n=>Math.abs(n.rawSemi??(n.note-(+$('srcPitch').value||57))))):0;
- const maxSemi=list.length?Math.max(...list.map(n=>Math.abs(n.semi??0))):0;
- const folded=list.filter(n=>Math.abs(n.rawSemi??0)>MAX_SEMI).length;
- const overlap=list.some((n,i)=>i>0&&n.start<list[i-1].start+list[i-1].dur-1e-6);
- return{span,rawMax,maxSemi,folded,overlap,tempo:+$('tempo').value||100};
-}
-qcReport=function(list){const p=planInfo(list),mel=melodyLine(notes).length;
- return 'QC: '+list.length+' syllables on '+mel+' melody onsets (from '+notes.length+' raw notes, highest note per onset, monophonic) - tempo '+p.tempo+'% - planned duration '+p.span.toFixed(2)+'s - max pitch distance '+p.maxSemi+' semitones performed ('+p.rawMax+' raw, '+p.folded+' octave-folded/clamped to <=12) - overlapping syllables: '+(p.overlap?'YES':'none')+'.';};
-window.__midiTtsPlan=()=>{const list=performance();return{list,info:planInfo(list),qc:qcReport(list)};};
-setNotes=function(list,label){notes=list;const mel=melodyLine(list);
- $('midiStatus').textContent=label+' - '+list.length+' raw notes -> '+mel.length+' melody onsets (highest note per simultaneous onset, monophonic, leading silence trimmed).';
- $('notes').textContent=mel.slice(0,80).map(n=>midiName(n.note)+'@'+n.start.toFixed(2)+'s').join(' - ')+(mel.length>80?' ...':'');
- $('dlMidi').disabled=false;refreshLabels();
- try{$('qc').textContent=qcReport(performance());}catch(e){}
-};
-encodeWAV=function(buffer){
- const ch=buffer.numberOfChannels,rate=buffer.sampleRate,len=buffer.length*ch*2;
- const ab=new ArrayBuffer(44+len),v=new DataView(ab);
- const ws=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));};
- ws(0,'RIFF');v.setUint32(4,36+len,true);ws(8,'WAVEfmt ');v.setUint32(16,16,true);
- v.setUint16(20,1,true);v.setUint16(22,ch,true);v.setUint32(24,rate,true);
- v.setUint32(28,rate*ch*2,true);v.setUint16(32,ch*2,true);v.setUint16(34,16,true);
- ws(36,'data');v.setUint32(40,len,true);
- const chans=[];for(let c=0;c<ch;c++)chans.push(buffer.getChannelData(c));
- let o=44;for(let i=0;i<buffer.length;i++)for(let c=0;c<ch;c++){
-  const s=Math.max(-1,Math.min(1,chans[c][i]));
-  v.setInt16(o,s<0?s*0x8000:s*0x7fff,true);o+=2;}
- return new Blob([ab],{type:'audio/wav'});};
-function replaceButton(id,handler){const old=$(id),btn=old.cloneNode(true);old.replaceWith(btn);btn.addEventListener('click',handler);return btn;}
-replaceButton('play',async()=>{
- try{$('status').textContent='Loading Aries voice...';const buffer=await ensureVoice();
-  if(actx.state==='suspended')await actx.resume();
-  stopAll();const list=performance();if(!list.length)throw new Error('No MIDI notes loaded');
-  const p=planInfo(list),dest=masterChain(actx,actx.destination);
-  playing=schedule(actx,dest,buffer,list,actx.currentTime+LEAD);
-  window.__midiTtsLastRender={kind:'playback',duration:LEAD+p.span,sampleRate:actx.sampleRate,notes:list.length,tempo:p.tempo};
-  $('stop').disabled=false;$('qc').textContent=qcReport(list);
-  $('status').textContent='Playing '+list.length+' syllables - '+p.span.toFixed(2)+'s at tempo '+p.tempo+'% - '+actx.sampleRate+' Hz.';
- }catch(e){$('status').textContent='Playback error: '+e.message;}
-});
-replaceButton('dlWav',async()=>{
- try{$('status').textContent='Rendering WAV (identical schedule to playback)...';
-  const buffer=await ensureVoice();const list=performance();
-  if(!list.length)throw new Error('No MIDI notes loaded');
-  const p=planInfo(list),rate=actx.sampleRate,total=LEAD+p.span+TAIL;
-  const off=new OfflineAudioContext(2,Math.ceil(total*rate),rate);
-  schedule(off,masterChain(off,off.destination),buffer,list,LEAD);
-  const rendered=await off.startRendering();
-  const blob=encodeWAV(rendered),a=document.createElement('a');
-  a.href=URL.createObjectURL(blob);a.download='midi-tts-render.wav';a.click();
-  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
-  window.__midiTtsLastRender={kind:'wav',duration:rendered.duration,sampleRate:rendered.sampleRate,notes:list.length,tempo:p.tempo,bytes:blob.size};
-  $('qc').textContent=qcReport(list);
-  $('status').textContent='Downloaded midi-tts-render.wav - '+rendered.duration.toFixed(2)+'s ('+p.span.toFixed(2)+'s performance + '+LEAD+'s lead-in + '+TAIL+'s tail, same schedule as playback) - '+rendered.sampleRate+' Hz stereo - '+list.length+' syllables - tempo '+p.tempo+'% - '+Math.round(blob.size/1024)+' KB.';
- }catch(e){$('status').textContent='WAV render error: '+e.message;}
-});
-['tempo','srcPitch','text'].forEach(id=>$(id).addEventListener('input',()=>{
- refreshLabels();if(notes.length){try{$('qc').textContent=qcReport(performance());}catch(e){}}}));
-if(notes.length)setNotes(notes,'MIDI ready');
-})();
-</script>
-<script>
-/* Correction to Dec 21 fix: the original code had no stopAll() helper, and
-   genre generation overwrites the status after the fix script first runs. */
-window.stopAll=function(){try{playing.forEach(s=>{try{s.stop();}catch(e){}});}catch(e){}playing=[];};
-document.addEventListener('DOMContentLoaded',()=>{setTimeout(()=>{if(notes&&notes.length)setNotes(notes,'MIDI ready');},50);});
-setTimeout(()=>{if(notes&&notes.length)setNotes(notes,'MIDI ready');},300);
-</script>
-<script>
-/* The original syllabify/midiName helpers are closure-scoped, not global,
-   so the Dec 21 fix script defines its own. Fallbacks for the label and
-   master-chain helpers are only installed if the originals are absent. */
-window.syllabify=function(text){
- return String(text||'').trim().split(/\s+/).filter(Boolean).flatMap(w=>{
-  const m=w.match(/[^aeiouy]*[aeiouy]+[^aeiouy]*/gi);
-  return (m&&m.length)?m:[w];});
-};
-window.midiName=function(n){const names=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
- return names[((n%12)+12)%12]+(Math.floor(n/12)-1)+' ('+n+')';};
-if(typeof refreshLabels!=='function'){
- window.refreshLabels=function(){
-  const t=$('tempo'),s=$('srcPitch');
-  if(t&&$('tempoVal'))$('tempoVal').textContent=t.value+'%';
-  if(s&&$('srcVal'))$('srcVal').textContent=s.value+' ('+midiName(+s.value)+')';};
-}
-if(typeof masterChain!=='function'){
- window.masterChain=function(ctx,dest){
-  const g=ctx.createGain();g.gain.value=0.9;
-  const comp=ctx.createDynamicsCompressor();
-  comp.threshold.value=-18;comp.ratio.value=4;
-  g.connect(comp);comp.connect(dest);return g;};
-}
-setTimeout(()=>{if(notes&&notes.length)setNotes(notes,'MIDI ready');},350);
-</script>
-<script>
-/* Final Dec 21 rebind: some original handlers attach on DOMContentLoaded,
-   after the fix script clones the buttons, which left a second (old) WAV
-   handler on the cloned button. Re-clone after DOMContentLoaded so exactly
-   one handler remains, and both Play and WAV use this one schedule(). */
-(function(){
-const LEAD=0.1,TAIL=0.3;
-function schedule(ctx,dest,buffer,list,t0){return list.map((n,i)=>buildNote(ctx,dest,buffer,n,i,t0+n.start));}
-function spanOf(list){return list.length?Math.max(...list.map(n=>n.start+n.dur)):0;}
-function bind(){
- const playOld=$('play'),play=playOld.cloneNode(true);playOld.replaceWith(play);
- play.addEventListener('click',async()=>{
-  try{$('status').textContent='Loading Aries voice...';const buffer=await ensureVoice();
-   if(actx.state==='suspended')await actx.resume();
-   stopAll();const list=performance();if(!list.length)throw new Error('No MIDI notes loaded');
-   playing=schedule(actx,masterChain(actx,actx.destination),buffer,list,actx.currentTime+LEAD);
-   window.__midiTtsLastRender={kind:'playback',duration:LEAD+spanOf(list),sampleRate:actx.sampleRate,notes:list.length,tempo:+$('tempo').value};
-   $('stop').disabled=false;$('qc').textContent=qcReport(list);
-   $('status').textContent='Playing '+list.length+' syllables - '+spanOf(list).toFixed(2)+'s at tempo '+$('tempo').value+'% - '+actx.sampleRate+' Hz.';
-  }catch(e){$('status').textContent='Playback error: '+e.message;}});
- const dlOld=$('dlWav'),dl=dlOld.cloneNode(true);dlOld.replaceWith(dl);
- dl.addEventListener('click',async()=>{
-  try{$('status').textContent='Rendering WAV (identical schedule to playback)...';
-   const buffer=await ensureVoice();const list=performance();
-   if(!list.length)throw new Error('No MIDI notes loaded');
-   const rate=actx.sampleRate,total=LEAD+spanOf(list)+TAIL;
-   const off=new OfflineAudioContext(2,Math.ceil(total*rate),rate);
-   schedule(off,masterChain(off,off.destination),buffer,list,LEAD);
-   const rendered=await off.startRendering();
-   const blob=encodeWAV(rendered),a=document.createElement('a');
-   a.href=URL.createObjectURL(blob);a.download='midi-tts-render.wav';a.click();
-   setTimeout(()=>URL.revokeObjectURL(a.href),4000);
-   window.__midiTtsLastRender={kind:'wav',duration:rendered.duration,sampleRate:rendered.sampleRate,notes:list.length,tempo:+$('tempo').value,bytes:blob.size};
-   $('qc').textContent=qcReport(list);
-   $('status').textContent='Downloaded midi-tts-render.wav - '+rendered.duration.toFixed(2)+'s ('+spanOf(list).toFixed(2)+'s performance + '+LEAD+'s lead-in + '+TAIL+'s tail, same schedule as playback) - '+rendered.sampleRate+' Hz stereo - '+list.length+' syllables - tempo '+$('tempo').value+'% - '+Math.round(blob.size/1024)+' KB.';
-  }catch(e){$('status').textContent='WAV render error: '+e.message;}});
- ['tempo','srcPitch','text'].forEach(id=>{const el=$(id);if(!el)return;
-  const upd=()=>{try{if(notes&&notes.length)$('qc').textContent=qcReport(performance());}catch(e){}};
-  el.addEventListener('input',upd);el.addEventListener('change',upd);});
-}
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(bind,100));
-else setTimeout(bind,100);
-})();
-</script>
+<script type="module" src="src/player.js"></script>

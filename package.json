@@ -1,0 +1,8 @@
+{
+  "name": "midi-tts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/schedule.test.mjs"
+  }
+}
